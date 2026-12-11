@@ -1,5 +1,7 @@
 # HailBytes Security MCP
 
+[![HailBytes Security MCP on Glama](https://glama.ai/mcp/servers/HailBytes/security-mcp/badge)](https://glama.ai/mcp/servers/HailBytes/security-mcp)
+
 A remote [Model Context Protocol](https://modelcontextprotocol.io) server that gives AI agents 21 security tools backed by the nine [HailBytes security APIs](https://rapidapi.com/organization/hailbytes): CVSS scoring, CVE lookup with CISA KEV and EPSS, website security headers and CSP grading, SBOM vulnerability scanning and diffing, pentest scope checking, password strength and generation, phishing-simulation template linting, SPF/DKIM/DMARC email security, CAIQ-Lite questionnaire validation and MCP config security scanning.
 
 It runs on Cloudflare Workers. There is nothing to install: point your MCP client at the URL and send your own RapidAPI key.
@@ -166,3 +168,7 @@ The server is hand-rolled JSON-RPC 2.0 with no MCP SDK, to keep the Worker small
 ## License
 
 [MIT](LICENSE) © HailBytes
+
+## Try it on Glama
+
+The server is listed on [Glama](https://glama.ai/mcp/servers/HailBytes/security-mcp), where you can browse its tools and quality score and test it in the browser with the [MCP Inspector](https://glama.ai/mcp/inspector) before adding it to your client.

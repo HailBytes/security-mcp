@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "hailbytes-security": {
+      "type": "http",
+      "url": "https://hailbytes-security-mcp.hailbytes.workers.dev/mcp",
+      "headers": { "X-RapidAPI-Key": "${RAPIDAPI_KEY}" }
+    }
+  }
+}
