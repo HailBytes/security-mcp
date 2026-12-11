@@ -1,0 +1,20 @@
+{
+  "name": "hailbytes-security-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Remote MCP server exposing the HailBytes security APIs (CVSS, CVE/KEV/EPSS, security headers, SBOM, scope, passwords, phishing templates, SPF/DKIM/DMARC, CAIQ-Lite, MCP config scanning) as tools. Runs on Cloudflare Workers; bring your own RapidAPI key.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "deploy": "wrangler deploy"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261209.1",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
+    "wrangler": "4.173.1"
+  }
+}

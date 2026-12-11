@@ -1,0 +1,11 @@
+# Remote MCP server for the HailBytes security APIs. Stateless: no bindings, no secrets.
+# Callers bring their own RapidAPI key in the X-RapidAPI-Key (or Authorization: Bearer) header.
+name = "hailbytes-security-mcp"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# Workers Logs is left off on purpose: invocation logs can record request headers,
+# and callers' RapidAPI keys travel in a header. The code itself never logs.
+[observability]
+enabled = false
