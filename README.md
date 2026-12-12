@@ -94,6 +94,18 @@ Claude Desktop connects to remote servers through [`mcp-remote`](https://www.npm
 
 Any client that supports Streamable HTTP and custom headers works: use the URL above and the `X-RapidAPI-Key` header. Clients that only support stdio can use `npx mcp-remote <url> --header "X-RapidAPI-Key:<key>"`.
 
+### Local stdio server
+
+The same server also runs locally over stdio, with no hosted hop: tool calls go straight from your machine to the HailBytes APIs on RapidAPI.
+
+```sh
+git clone https://github.com/HailBytes/security-mcp && cd security-mcp
+npm ci && npm run build:stdio
+RAPIDAPI_KEY=<your key> node dist/stdio.js
+```
+
+In a client config, use `"command": "node"`, `"args": ["/path/to/security-mcp/dist/stdio.js"]` and `"env": { "RAPIDAPI_KEY": "<your key>" }`.
+
 ## Tools
 
 All tools are read-only. Tools marked "internet" reach third-party sources (cve.org, CISA KEV, FIRST EPSS, OSV.dev, DNS, the website you scan, Have I Been Pwned).
@@ -161,6 +173,7 @@ npm run typecheck   # tsc --noEmit
 npm test            # vitest run (fake fetch, no network)
 npm run dev         # wrangler dev, http://localhost:8787/mcp
 npm run deploy      # wrangler deploy
+npm run build:stdio # esbuild -> dist/stdio.js (stdio transport)
 ```
 
 The server is hand-rolled JSON-RPC 2.0 with no MCP SDK, to keep the Worker small. Tools are defined in [`src/tools.ts`](src/tools.ts), each mapped to one API host, method and path; [`src/index.ts`](src/index.ts) handles the protocol and forwarding. [`server.json`](server.json) is the entry for the official MCP Registry.

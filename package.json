@@ -8,11 +8,14 @@
     "dev": "wrangler dev",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "build:stdio": "esbuild src/stdio.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/stdio.js",
+    "start:stdio": "node dist/stdio.js"
   },
   "license": "MIT",
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261209.1",
+    "esbuild": "^0.28.2",
     "typescript": "7.0.2",
     "vitest": "5.1.2",
     "wrangler": "4.173.1"
