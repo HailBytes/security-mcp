@@ -2,3 +2,5 @@ node_modules/
 .wrangler/
 dist/
 .dev.vars
+mcp-publisher.exe
+mcp-publisher_*.tar.gz
