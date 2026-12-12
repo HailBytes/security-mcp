@@ -293,6 +293,11 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_HEADERS });
 
+  // Glama connector ownership proof (public token, not a secret).
+  if ((path === '/mcp/.well-known/glama.json' || path === '/.well-known/glama.json') && (req.method === 'GET' || req.method === 'HEAD')) {
+    return json({ $schema: 'https://glama.ai/mcp/schemas/connector.json', claim: 'glama_claim_XPEnTM89vA1FmTMpRoEtmCYBe8RYHdOQ' });
+  }
+
   if (path === '/mcp') {
     if (req.method === 'POST') return handleMcpPost(req, deps);
     return json(
