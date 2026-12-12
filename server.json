@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
-  "name": "io.github.hailbytes/security-mcp",
+  "name": "io.github.HailBytes/security-mcp",
   "title": "HailBytes Security",
   "description": "CVSS, CVE/KEV/EPSS, security headers, SBOM, pentest scope, SPF/DKIM/DMARC and MCP config scanning",
   "version": "1.0.0",
