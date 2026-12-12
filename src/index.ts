@@ -61,8 +61,9 @@ function toolError(text: string) {
   return { content: [{ type: 'text', text }], isError: true };
 }
 
-function toolText(text: string) {
-  return { content: [{ type: 'text', text }], isError: false };
+/** Successful result: the JSON as text (for older clients) plus the same object as structuredContent. */
+function toolResult(text: string, structuredContent: Record<string, unknown>) {
+  return { content: [{ type: 'text', text }], structuredContent, isError: false };
 }
 
 /** The caller's RapidAPI key from X-RapidAPI-Key or Authorization: Bearer. Never logged. */
@@ -191,8 +192,14 @@ async function callTool(tool: ToolDef, args: Record<string, unknown>, apiKey: st
     return toolError(`${tool.api.name} API error (HTTP ${res.status}): ${msg}${hint}`);
   }
 
-  const text = parsed === undefined ? raw : JSON.stringify(parsed, null, 2);
-  return toolText(truncate(text));
+  // Every tool declares an outputSchema, so a successful result must carry structuredContent
+  // (MCP 2025-06-18). All HailBytes endpoints answer 2xx with a JSON object; anything else is an error.
+  if (!isObject(parsed)) {
+    return toolError(
+      `The ${tool.api.name} API returned an unexpected response (HTTP ${res.status}, not a JSON object): ${raw.slice(0, 2000) || '(empty response)'}`,
+    );
+  }
+  return toolResult(truncate(JSON.stringify(parsed, null, 2)), parsed);
 }
 
 // ---------- JSON-RPC ----------

@@ -290,3 +290,210 @@ describe('HTTP routes', () => {
     expect(res.status).toBe(404);
   });
 });
+
+// ---------- tool definition quality ----------
+
+/** Minimal JSON Schema check (type, properties, items) — enough for the loose output schemas. */
+function conforms(schema: Record<string, any>, value: unknown, path = '$'): string[] {
+  const errs: string[] = [];
+  const t = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value === 'number' ? (Number.isInteger(value) ? 'integer' : 'number') : typeof value;
+  if (schema.type) {
+    const types: string[] = Array.isArray(schema.type) ? schema.type : [schema.type];
+    if (!types.includes(t) && !(t === 'integer' && types.includes('number'))) return [`${path}: expected ${types.join('|')}, got ${t}`];
+  }
+  if (schema.properties && t === 'object')
+    for (const [k, s] of Object.entries(schema.properties as Record<string, any>))
+      if ((value as Record<string, unknown>)[k] !== undefined) errs.push(...conforms(s, (value as Record<string, unknown>)[k], `${path}.${k}`));
+  if (schema.items && Array.isArray(value)) value.forEach((v, i) => errs.push(...conforms(schema.items, v, `${path}[${i}]`)));
+  return errs;
+}
+
+/** Sibling tools each description must name, so agents can route between them. */
+const SIBLINGS: Record<string, string[]> = {
+  cvss_score: ['cvss_batch', 'cve_lookup'],
+  cvss_batch: ['cvss_score'],
+  cve_lookup: ['cve_prioritize', 'cvss_score'],
+  cve_prioritize: ['cve_lookup'],
+  security_headers_scan: ['security_headers_analyze', 'csp_evaluate'],
+  security_headers_analyze: ['security_headers_scan', 'csp_evaluate'],
+  csp_evaluate: ['security_headers_scan', 'security_headers_analyze'],
+  sbom_scan: ['sbom_diff', 'sbom_quality'],
+  sbom_diff: ['sbom_scan', 'sbom_quality'],
+  sbom_quality: ['sbom_scan', 'sbom_diff'],
+  scope_check: ['scope_resolve'],
+  scope_resolve: ['scope_check'],
+  password_analyze: ['password_generate'],
+  password_generate: ['password_analyze'],
+  phishing_lint: ['phishing_preview'],
+  phishing_preview: ['phishing_lint'],
+  email_security_check: ['email_security_batch'],
+  email_security_batch: ['email_security_check'],
+  caiq_validate: ['caiq_diff'],
+  caiq_diff: ['caiq_validate'],
+  mcp_config_scan: [],
+};
+
+/** Tools whose API reaches third-party sources (cve.org, KEV, EPSS, OSV, DNS, HIBP, the scanned site). */
+const OPEN_WORLD = ['cve_lookup', 'cve_prioritize', 'security_headers_scan', 'sbom_scan', 'sbom_diff', 'scope_resolve', 'password_analyze', 'password_generate', 'email_security_check', 'email_security_batch'];
+
+describe('tool definitions', () => {
+  it('every tool names its sibling tools and says when to use them instead', () => {
+    expect(Object.keys(SIBLINGS).sort()).toEqual(TOOLS.map((t) => t.name).sort());
+    for (const t of TOOLS) {
+      for (const s of SIBLINGS[t.name]) expect(t.description, `${t.name} should mention ${s}`).toContain(s);
+      if (SIBLINGS[t.name].length) expect(t.description, t.name).toMatch(/\binstead\b/);
+    }
+  });
+
+  it('descriptions stay concise (front-loaded, at most ~6 sentences)', () => {
+    for (const t of TOOLS) {
+      expect(t.description.length, t.name).toBeLessThan(850);
+      expect(t.description.split(/(?<=[.!?])\s+(?=[A-Z])/).length, t.name).toBeLessThanOrEqual(6);
+    }
+  });
+
+  it('every input property has a description', () => {
+    for (const t of TOOLS) {
+      const props = t.inputSchema.properties as Record<string, Record<string, unknown>>;
+      for (const [k, p] of Object.entries(props)) expect(typeof p.description, `${t.name}.${k}`).toBe('string');
+    }
+  });
+
+  it('openWorldHint is true exactly for tools that reach third-party sources', () => {
+    for (const t of TOOLS) expect(t.annotations.openWorldHint, t.name).toBe(OPEN_WORLD.includes(t.name));
+  });
+
+  it('every tool has a loose object outputSchema, exposed by tools/list', async () => {
+    const { json } = await send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+    for (const t of json.result.tools) {
+      expect(t.outputSchema.type, t.name).toBe('object');
+      expect(Object.keys(t.outputSchema.properties).length, t.name).toBeGreaterThan(2);
+      // Loose by design: any 200 response object of the endpoint must conform.
+      expect(t.outputSchema.required, t.name).toBeUndefined();
+      expect(t.outputSchema.additionalProperties, t.name).toBeUndefined();
+      expect(JSON.stringify(t.outputSchema), t.name).not.toMatch(/"(nullable|example|\$ref)"/);
+    }
+  });
+
+  it('sbom_diff documents the policy gate result and enrichment interaction', () => {
+    const t = TOOLS.find((x) => x.name === 'sbom_diff')!;
+    expect(t.description).toMatch(/policy.*passed.*violations/);
+    const policy = (t.outputSchema.properties as Record<string, any>).policy;
+    expect(Object.keys(policy.properties)).toEqual(expect.arrayContaining(['passed', 'violations', 'suppressedByVex']));
+    const pol = (t.inputSchema.properties as Record<string, any>).policy.properties;
+    expect(pol.failOnKev.description).toMatch(/enrich/);
+    expect(pol.failOnEpss.description).toMatch(/enrich/);
+  });
+});
+
+describe('structured results', () => {
+  // Realistic API responses, including the null / partial-failure shapes.
+  const FIXTURES: Record<string, Record<string, unknown>> = {
+    cve_lookup: {
+      cve: 'CVE-2099-0001',
+      kev: { listed: false },
+      epss: null,
+      record: null,
+      priority: { level: 'low', reasons: ['No EPSS score yet (new, reserved or rejected CVE).'] },
+      links: { nvd: 'https://nvd.nist.gov/vuln/detail/CVE-2099-0001', cveOrg: 'https://www.cve.org/CVERecord?id=CVE-2099-0001' },
+      sources: { kev: { status: 'ok' }, epss: { status: 'unavailable', error: 'timeout' }, record: { status: 'ok' } },
+    },
+    cvss_batch: {
+      count: 2,
+      succeeded: 1,
+      failed: 1,
+      results: [
+        { index: 0, score: 9.8, severity: 'Critical', version: '3.1', vector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', baseScore: 9.8, temporalScore: null, environmentalScore: null, metrics: { AV: 'N' } },
+        { index: 1, vector: 'nope', error: 'Unknown vector', errorCode: 'invalid_vector' },
+      ],
+    },
+    sbom_diff: {
+      formats: { old: 'cyclonedx', new: 'spdx' },
+      added: [{ name: 'x', version: '1.0.0', purl: 'pkg:npm/x@1.0.0', license: 'GPL-3.0-only' }],
+      removed: [],
+      upgraded: [{ component: { name: 'y' }, from: '1.0.0', to: '0.9.0', isMajorBump: false, isDowngrade: true }],
+      newCVEs: [{ id: 'CVE-2021-44228', severity: 'critical', cvssScore: 10, affects: ['pkg:maven/a/b@1'], kev: null, epss: null }],
+      summary: { totalAdded: 1, totalRemoved: 0, totalUpgraded: 1, totalDowngraded: 1, totalNewCVEs: 1 },
+      exploitIntel: { checked: 1, kevListed: 0, sources: { kev: 'unavailable', epss: 'unavailable' } },
+      policy: {
+        passed: false,
+        violations: [
+          { rule: 'denyLicenses', message: 'Added component uses denied license GPL-3.0-only.', component: 'pkg:npm/x@1.0.0' },
+          { rule: 'failOnKev', message: 'CISA KEV was unavailable, so new vulnerabilities could not be checked. Retry the build.' },
+        ],
+      },
+      rendered: '# SBOM diff',
+    },
+    caiq_validate: {
+      valid: false,
+      errors: [{ controlId: '__root__', field: 'vendor', message: 'vendor is required and must be non-empty' }],
+      warnings: [{ controlId: 'IAM-01', message: 'Answer is "Yes" but no evidence reference is given.' }],
+      stats: { total: 1, answered: 1, yes: 0, no: 0, na: 1, planned: 0, yesRate: null },
+      domainStats: { IAM: { total: 1, yes: 0, no: 0, na: 1, planned: 0 } },
+    },
+    email_security_batch: {
+      count: 2,
+      summary: { checked: 1, errors: 1, grades: { A: 1, B: 0, C: 0, D: 0, F: 0 }, spoofable: 0, noDmarc: 0 },
+      results: [
+        { domain: 'example.com', grade: 'A', score: 95, spoofable: false, dmarcPolicy: 'reject', mtaSts: null, provider: null, dkimStatus: 'unknown', topIssues: [] },
+        { domain: 'nope.invalid', error: { code: 'nxdomain', message: 'nope.invalid does not exist (NXDOMAIN).' } },
+      ],
+      checkedAt: '2026-12-11T00:00:00Z',
+    },
+    mcp_config_scan: { version: '2.1.0', $schema: 'https://json.schemastore.org/sarif-2.1.0.json', runs: [{ tool: {}, results: [] }] },
+    password_analyze: {
+      score: 10,
+      level: 1,
+      label: 'Very Weak',
+      entropy: 28.2,
+      feedback: { warning: null, warnings: [], suggestions: [] },
+      breach: { checked: false, source: 'Have I Been Pwned', error: 'Breach service unavailable; strength results are still valid.' },
+      policy: { name: 'nist-800-63b', passed: false, failures: [{ rule: 'disallowBreached', message: 'Breach status could not be checked.' }] },
+    },
+  };
+
+  for (const [name, body] of Object.entries(FIXTURES)) {
+    it(`${name}: returns structuredContent matching its outputSchema, plus the same JSON as text`, async () => {
+      const f = fakeFetch(200, body);
+      const tool = TOOLS.find((t) => t.name === name)!;
+      const args = Object.fromEntries(((tool.inputSchema.required as string[]) ?? []).map((k) => [k, k === 'domains' || k === 'vectors' || k === 'ids' ? ['x'] : 'x']));
+      const { json } = await send(call(name, args), { 'X-RapidAPI-Key': KEY }, f.deps);
+      expect(json.result.isError).toBe(false);
+      expect(json.result.structuredContent).toEqual(body);
+      expect(JSON.parse(json.result.content[0].text)).toEqual(body);
+      expect(conforms(tool.outputSchema, json.result.structuredContent)).toEqual([]);
+    });
+  }
+
+  it('the validator used above does catch type mismatches', () => {
+    const t = TOOLS.find((x) => x.name === 'caiq_validate')!;
+    expect(conforms(t.outputSchema, { valid: 'yes' })).not.toEqual([]);
+    expect(conforms(t.outputSchema, { stats: { yesRate: 'n/a' } })).not.toEqual([]);
+  });
+
+  it('every tool returns structuredContent on success', async () => {
+    for (const t of TOOLS) {
+      const args = Object.fromEntries(((t.inputSchema.required as string[]) ?? []).map((k) => [k, 'x']));
+      const { json } = await send(call(t.name, args), { 'X-RapidAPI-Key': KEY }, fakeFetch(200, { ok: true }).deps);
+      expect(json.result.isError, t.name).toBe(false);
+      expect(json.result.structuredContent, t.name).toEqual({ ok: true });
+    }
+  });
+
+  it('a 2xx response that is not a JSON object is an error, not unstructured success', async () => {
+    for (const body of ['<html>oops</html>', '[1,2]']) {
+      const f = fakeFetch(200, body);
+      const { json } = await send(call('csp_evaluate', { policy: "default-src 'self'" }), { 'X-RapidAPI-Key': KEY }, f.deps);
+      expect(json.result.isError).toBe(true);
+      expect(json.result.structuredContent).toBeUndefined();
+      expect(json.result.content[0].text).toMatch(/unexpected response/);
+    }
+  });
+
+  it('errors carry no structuredContent', async () => {
+    const f = fakeFetch(400, { message: 'bad' });
+    const { json } = await send(call('cvss_score', { vector: 'x' }), { 'X-RapidAPI-Key': KEY }, f.deps);
+    expect(json.result.isError).toBe(true);
+    expect(json.result).not.toHaveProperty('structuredContent');
+  });
+});

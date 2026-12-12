@@ -113,7 +113,7 @@ All tools are read-only. Tools marked "internet" reach third-party sources (cve.
 | `scope_check` | Check hosts, IPs and URLs against an authorised scope | Attack Surface Scope Parser | |
 | `scope_resolve` | Resolve hostnames and check names and IPs against a scope; dangling CNAMEs | Attack Surface Scope Parser | yes |
 | `password_analyze` | Strength, crack times, policy check and optional breach check of a candidate password | Password Strength Analyzer | yes (with `checkBreach`) |
-| `password_generate` | Generate random passwords, passphrases or PINs that meet a policy | Password Strength Analyzer | |
+| `password_generate` | Generate random passwords, passphrases or PINs that meet a policy | Password Strength Analyzer | yes (with `checkBreach`) |
 | `phishing_lint` | Lint a GoPhish phishing-simulation template | Phishing Template Linter | |
 | `phishing_preview` | Render a GoPhish template for a sample recipient | Phishing Template Linter | |
 | `email_security_check` | SPF, DMARC, DKIM, MTA-STS, TLS-RPT, BIMI and DNSSEC for a domain, with a grade | DMARC SPF DKIM Checker | yes |
@@ -122,7 +122,7 @@ All tools are read-only. Tools marked "internet" reach third-party sources (cve.
 | `caiq_diff` | Compare two CAIQ-Lite responses: improvements and regressions | CAIQ-Lite Questionnaire Validator | |
 | `mcp_config_scan` | Scan an MCP server config, tools/list response or client config for security issues | MCP Server Security Scanner | |
 
-Results are the API's JSON response, pretty-printed (truncated at about 100 KB with a note).
+Results are the API's JSON response, pretty-printed as text (truncated at about 100 KB with a note) and, untruncated, as `structuredContent`. Every tool declares an `outputSchema` (MCP 2025-06-18) describing the key response fields.
 
 ### Try it
 
