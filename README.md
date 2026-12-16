@@ -1,5 +1,7 @@
 # HailBytes Security MCP
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-hailbytes-security-mcp-684d51f7/badge.svg)](https://www.tensorblock.co/mcp/servers/github-hailbytes-security-mcp-684d51f7)
+
 [![HailBytes Security MCP on Glama](https://glama.ai/mcp/servers/HailBytes/security-mcp/badge)](https://glama.ai/mcp/servers/HailBytes/security-mcp)
 
 A remote [Model Context Protocol](https://modelcontextprotocol.io) server that gives AI agents 21 security tools backed by the nine [HailBytes security APIs](https://rapidapi.com/organization/hailbytes): CVSS scoring, CVE lookup with CISA KEV and EPSS, website security headers and CSP grading, SBOM vulnerability scanning and diffing, pentest scope checking, password strength and generation, phishing-simulation template linting, SPF/DKIM/DMARC email security, CAIQ-Lite questionnaire validation and MCP config security scanning.
