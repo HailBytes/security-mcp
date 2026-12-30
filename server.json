@@ -16,7 +16,7 @@
       "headers": [
         {
           "name": "X-RapidAPI-Key",
-          "description": "Your RapidAPI key. Subscribe to the free Basic plan of each HailBytes API at https://rapidapi.com/organization/hailbytes",
+          "description": "Your RapidAPI key. Subscribe to the free Basic plan of each HailBytes API at https://rapidapi.com/organization/hailbytes1",
           "isRequired": true,
           "isSecret": true,
           "format": "string"

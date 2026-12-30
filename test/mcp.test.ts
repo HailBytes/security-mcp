@@ -179,7 +179,7 @@ describe('tool errors', () => {
     const { res, json } = await send(call('cvss_score', { vector: 'x' }), {}, f.deps);
     expect(res.status).toBe(200);
     expect(json.result.isError).toBe(true);
-    expect(json.result.content[0].text).toContain('https://rapidapi.com/organization/hailbytes');
+    expect(json.result.content[0].text).toContain('https://rapidapi.com/organization/hailbytes1');
     expect(json.result.content[0].text).toContain('Basic plan');
     expect(f.fn).not.toHaveBeenCalled();
   });
