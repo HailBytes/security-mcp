@@ -2,14 +2,15 @@
 // that forwards tool calls to the HailBytes security APIs on RapidAPI with the caller's key.
 
 import { listTools, TOOLS, TOOLS_BY_NAME, type ToolDef } from './tools';
-
-export const SERVER_NAME = 'hailbytes-security-mcp';
-export const SERVER_VERSION = '1.0.0';
-export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
-export const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
-export const RAPIDAPI_URL = 'https://rapidapi.com/organization/hailbytes';
-export const MAX_RESULT_CHARS = 100_000;
-export const UPSTREAM_TIMEOUT_MS = 30_000;
+import {
+  DEFAULT_PROTOCOL_VERSION,
+  MAX_RESULT_CHARS,
+  RAPIDAPI_URL,
+  SERVER_NAME,
+  SERVER_VERSION,
+  SUPPORTED_PROTOCOL_VERSIONS,
+  UPSTREAM_TIMEOUT_MS,
+} from './constants';
 
 export interface Deps {
   fetch: (input: string, init: RequestInit) => Promise<Response>;
