@@ -7,20 +7,31 @@ export type JsonSchema = Record<string, unknown>;
 export interface ApiInfo {
   /** RapidAPI host; endpoint paths are relative to it. */
   host: string;
-  /** Listing name on https://rapidapi.com/organization/hailbytes1 */
+  /** Listing name, as shown on the RapidAPI listing page. */
   name: string;
+  /** Listing slug: https://rapidapi.com/hailbytes1-hailbytes-default/api/<slug> */
+  slug: string;
+}
+
+/** A route of the HailBytes free public endpoint that answers the same request as this tool's upstream route. */
+export interface FreeRoute {
+  method: 'GET' | 'POST';
+  /** Path below the free endpoint base, e.g. "/v1/cvss/cve". */
+  path: string;
+  /** Maps tool arguments to what the free route accepts; null means this input needs a key. Default: pass through. */
+  args?: (args: Record<string, unknown>) => Record<string, unknown> | null;
 }
 
 export const APIS = {
-  cvss: { host: 'cvss-calculator1.p.rapidapi.com', name: 'CVSS Calculator' },
-  headers: { host: 'security-headers-analyzer1.p.rapidapi.com', name: 'Security Headers Analyzer' },
-  sbom: { host: 'sbom-diff.p.rapidapi.com', name: 'SBOM Diff' },
-  scope: { host: 'attack-surface-scope-parser.p.rapidapi.com', name: 'Attack Surface Scope Parser' },
-  password: { host: 'password-strength-analyzer3.p.rapidapi.com', name: 'Password Strength Analyzer' },
-  phishing: { host: 'phishing-template-linter.p.rapidapi.com', name: 'Phishing Template Linter' },
-  email: { host: 'dmarc-spf-dkim-checker1.p.rapidapi.com', name: 'DMARC SPF DKIM Checker' },
-  caiq: { host: 'caiq-lite-questionnaire-validator.p.rapidapi.com', name: 'CAIQ-Lite Questionnaire Validator' },
-  mcpScan: { host: 'mcp-server-security-scanner.p.rapidapi.com', name: 'MCP Server Security Scanner' },
+  cvss: { host: 'cvss-calculator1.p.rapidapi.com', name: 'CVSS Calculator', slug: 'cvss-calculator1' },
+  headers: { host: 'security-headers-analyzer1.p.rapidapi.com', name: 'Security Headers Analyzer', slug: 'security-headers-analyzer1' },
+  sbom: { host: 'sbom-diff.p.rapidapi.com', name: 'SBOM Diff', slug: 'sbom-diff' },
+  scope: { host: 'attack-surface-scope-parser.p.rapidapi.com', name: 'Attack Surface Scope Parser', slug: 'attack-surface-scope-parser' },
+  password: { host: 'password-strength-analyzer3.p.rapidapi.com', name: 'Password Strength Analyzer', slug: 'password-strength-analyzer3' },
+  phishing: { host: 'phishing-template-linter.p.rapidapi.com', name: 'Phishing Template Linter', slug: 'phishing-template-linter' },
+  email: { host: 'dmarc-spf-dkim-checker1.p.rapidapi.com', name: 'DMARC SPF DKIM Checker', slug: 'dmarc-spf-dkim-checker1' },
+  caiq: { host: 'caiq-lite-questionnaire-validator.p.rapidapi.com', name: 'CAIQ-Lite Questionnaire Validator', slug: 'caiq-lite-questionnaire-validator' },
+  mcpScan: { host: 'mcp-server-security-scanner.p.rapidapi.com', name: 'MCP Server Security Scanner', slug: 'mcp-server-security-scanner' },
 } satisfies Record<string, ApiInfo>;
 
 export interface ToolAnnotations {
@@ -45,6 +56,8 @@ export interface ToolDef {
   api: ApiInfo;
   method: 'GET' | 'POST';
   path: string;
+  /** Set when the free public endpoint answers this tool (see FreeRoute). */
+  free?: FreeRoute;
 }
 
 // ---------- input schema fragments ----------
@@ -191,7 +204,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'cvss_score',
     description:
-      'Calculate one CVSS score and severity with the official FIRST algorithms (v4.0, v3.1, v3.0, v2.0, including temporal/threat, environmental and v4 supplemental metrics). Send either "vector", or "version" plus "metrics" to build and score the canonical vector. Returns score and severity (the most specific score the vector supports), baseScore, sub-scores, the canonical vector and readable metric names; an unknown metric or value returns an error naming it. Pure calculation, no external lookups. Use cvss_batch instead for more than one vector, and cve_lookup when you have a CVE id rather than a vector.',
+      'Calculate one CVSS score and severity with the official FIRST algorithms (v4.0, v3.1, v3.0, v2.0, including temporal/threat, environmental and v4 supplemental metrics). Send either "vector", or "version" plus "metrics" to build and score the canonical vector. Returns score and severity (the most specific score the vector supports), baseScore, sub-scores, the canonical vector and readable metric names; an unknown metric or value returns an error naming it. Pure calculation, no external lookups. Use cvss_batch instead for more than one vector, and cve_lookup when you have a CVE id rather than a vector. Works without a key too for a vector alone (free tier, rate limited).',
+
     inputSchema: obj({
       vector: str('CVSS vector, e.g. "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" or "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N". v2 vectors may be bare ("AV:N/AC:L/Au:N/C:P/I:P/A:P"). Takes precedence over "metrics".', { maxLength: 512 }),
       version: str('CVSS version; required with "metrics", ignored with "vector".', { enum: ['2.0', '3.0', '3.1', '4.0'] }),
@@ -204,6 +218,11 @@ export const TOOLS: ToolDef[] = [
     outputSchema: o(cvssResultOut),
     annotations: ann('Score a CVSS vector', false),
     api: APIS.cvss,
+    free: {
+      method: 'GET',
+      path: '/v1/cvss/calculate',
+      args: (a) => (typeof a.vector === 'string' && a.version === undefined && a.metrics === undefined ? { vector: a.vector } : null),
+    },
     method: 'POST',
     path: '/calculate',
   },
@@ -226,7 +245,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'cve_lookup',
     description:
-      'Get the full picture of one CVE: its cve.org record (title, description, CWEs, CVSS, CISA SSVC), CISA KEV status (due date, required action, ransomware use), FIRST EPSS exploit probability and percentile, and a patch priority (immediate | high | medium | low) with reasons. Use it for "how bad is CVE-…" or "is it exploited"; use cve_prioritize instead to rank several CVEs, and cvss_score to score a vector without a CVE id. Each call queries cve.org, CISA KEV and FIRST EPSS live: a CVE not on KEV returns kev.listed=false, one without an EPSS score returns epss=null, and an id missing from the CVE List returns record=null rather than an error. If a source is down its field is null and "sources" says why; only when KEV and EPSS are both down does the call fail (retry in a minute).',
+      'Get the full picture of one CVE: its cve.org record (title, description, CWEs, CVSS, CISA SSVC), CISA KEV status (due date, required action, ransomware use), FIRST EPSS exploit probability and percentile, and a patch priority (immediate | high | medium | low) with reasons. Use it for "how bad is CVE-…" or "is it exploited"; use cve_prioritize instead to rank several CVEs, and cvss_score to score a vector without a CVE id. Each call queries cve.org, CISA KEV and FIRST EPSS live: a CVE not on KEV returns kev.listed=false, one without an EPSS score returns epss=null, and an id missing from the CVE List returns record=null rather than an error. If a source is down its field is null and "sources" says why; only when KEV and EPSS are both down does the call fail (retry in a minute). Works without a key too (free tier, rate limited).',
+
     inputSchema: obj(
       {
         id: str('CVE id, e.g. "CVE-2024-3400" (case-insensitive). A malformed id is rejected.', { pattern: CVE_PATTERN }),
@@ -238,6 +258,7 @@ export const TOOLS: ToolDef[] = [
     outputSchema: { ...cveOut, properties: { ...(cveOut.properties as Record<string, JsonSchema>), sources: sourcesOut } },
     annotations: ann('Look up a CVE (KEV, EPSS, record)', true),
     api: APIS.cvss,
+    free: { method: 'GET', path: '/v1/cvss/cve' },
     method: 'GET',
     path: '/cve',
   },
@@ -274,7 +295,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'security_headers_scan',
     description:
-      'Fetch a public website and grade its HTTP security headers A+ to F: HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, plus cookie, CORS and information-leak findings, with optional ready-to-paste server config to fix them. The API makes a live GET request (10 s timeout, up to 5 redirects); private, local or internal addresses, embedded credentials and ports other than 80/443/8080/8443 are refused, and an unreachable or unresolvable site returns an error. Use security_headers_analyze instead for internal/staging sites or headers you already have, and csp_evaluate to review just a CSP string.',
+      'Fetch a public website and grade its HTTP security headers A+ to F: HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, plus cookie, CORS and information-leak findings, with optional ready-to-paste server config to fix them. The API makes a live GET request (10 s timeout, up to 5 redirects); private, local or internal addresses, embedded credentials and ports other than 80/443/8080/8443 are refused, and an unreachable or unresolvable site returns an error. Use security_headers_analyze instead for internal/staging sites or headers you already have, and csp_evaluate to review just a CSP string. Works without a key too (free tier, rate limited).',
+
     inputSchema: obj(
       {
         url: str('Public http(s) URL to scan, e.g. "https://example.com". Include the scheme.', { maxLength: 2048 }),
@@ -292,6 +314,7 @@ export const TOOLS: ToolDef[] = [
     }),
     annotations: ann('Scan a website\'s security headers', true),
     api: APIS.headers,
+    free: { method: 'GET', path: '/v1/security-headers/scan' },
     method: 'GET',
     path: '/scan',
   },
@@ -316,7 +339,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'csp_evaluate',
     description:
-      "Evaluate one Content-Security-Policy string the way browsers parse it and return a 0-100 score, an A+ to F grade, a strict flag and findings sorted most severe first: unquoted keywords ('self' written as self), misspelled or duplicate directives, 'unsafe-inline'/'unsafe-eval', wildcard, data: and http: script sources, allowlisted hosts that enable bypasses (JSONP/CDNs), 'strict-dynamic' without a nonce, and missing object-src, base-uri, frame-ancestors, form-action or reporting. Non-strict policies also get a suggested nonce-based policy. Offline analysis. Use security_headers_scan or security_headers_analyze instead to grade all security headers of a site.",
+      "Evaluate one Content-Security-Policy string the way browsers parse it and return a 0-100 score, an A+ to F grade, a strict flag and findings sorted most severe first: unquoted keywords ('self' written as self), misspelled or duplicate directives, 'unsafe-inline'/'unsafe-eval', wildcard, data: and http: script sources, allowlisted hosts that enable bypasses (JSONP/CDNs), 'strict-dynamic' without a nonce, and missing object-src, base-uri, frame-ancestors, form-action or reporting. Non-strict policies also get a suggested nonce-based policy. Offline analysis. Use security_headers_scan or security_headers_analyze instead to grade all security headers of a site. Works without a key too (free tier, rate limited).",
+
     inputSchema: obj(
       { policy: str('The CSP header value, e.g. "default-src \'self\'; script-src \'self\' https://cdn.example.com". A leading "Content-Security-Policy:" (or "-Report-Only:") is stripped. Max 16,384 characters.', { maxLength: 16384 }) },
       ['policy'],
@@ -334,6 +358,7 @@ export const TOOLS: ToolDef[] = [
     }),
     annotations: ann('Evaluate a Content-Security-Policy', false),
     api: APIS.headers,
+    free: { method: 'POST', path: '/v1/security-headers/csp' },
     method: 'POST',
     path: '/csp',
   },
@@ -550,7 +575,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'password_generate',
     description:
-      'Generate 1-20 cryptographically random passwords, diceware passphrases (EFF Large Wordlist) or PINs, with their exact entropy, score and crack times. With a policy, settings are raised to meet it (e.g. length, character classes, word count) and each change is listed in "notes"; a policy that cannot be met (letters/symbols for a PIN, maxLength below the needed length) returns an error. With checkBreach, or a policy that disallows breached passwords, each value is checked against Have I Been Pwned by k-anonymity and regenerated up to 3 times if breached. Use it when a user needs a new password, passphrase or PIN; use password_analyze instead to rate an existing one. Values are never logged or stored.',
+      'Generate 1-20 cryptographically random passwords, diceware passphrases (EFF Large Wordlist) or PINs, with their exact entropy, score and crack times. With a policy, settings are raised to meet it (e.g. length, character classes, word count) and each change is listed in "notes"; a policy that cannot be met (letters/symbols for a PIN, maxLength below the needed length) returns an error. With checkBreach, or a policy that disallows breached passwords, each value is checked against Have I Been Pwned by k-anonymity and regenerated up to 3 times if breached. Use it when a user needs a new password, passphrase or PIN; use password_analyze instead to rate an existing one. Values are never logged or stored. Works without a key too (free tier, rate limited).',
+
     inputSchema: obj({
       type: str('"random" (characters), "passphrase" (random words) or "pin" (digits).', { enum: ['random', 'passphrase', 'pin'], default: 'random' }),
       count: { type: 'integer', minimum: 1, maximum: 20, default: 1, description: 'How many values to generate (1-20).' },
@@ -578,6 +604,7 @@ export const TOOLS: ToolDef[] = [
     }),
     annotations: ann('Generate passwords or passphrases', true),
     api: APIS.password,
+    free: { method: 'POST', path: '/v1/password/generate' },
     method: 'POST',
     path: '/generate',
   },
@@ -653,7 +680,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'email_security_check',
     description:
-      'Check whether one domain can be spoofed in email, with live DNS-over-HTTPS lookups (and an HTTPS fetch of the MTA-STS policy): SPF (with recursive DNS-lookup count), DMARC, DKIM, MTA-STS, TLS-RPT, BIMI, DNSSEC and MX/mail provider, an A-F grade, a spoofable verdict (true unless DMARC is quarantine or reject) and prioritised fixes. DKIM selectors cannot be listed from DNS: when none of the guessed selectors is found, dkimStatus is "unknown" and the grade uses SPF and DMARC only. An invalid domain is rejected and a non-existent one (NXDOMAIN) returns an error. Use email_security_batch instead for 2-10 domains.',
+      'Check whether one domain can be spoofed in email, with live DNS-over-HTTPS lookups (and an HTTPS fetch of the MTA-STS policy): SPF (with recursive DNS-lookup count), DMARC, DKIM, MTA-STS, TLS-RPT, BIMI, DNSSEC and MX/mail provider, an A-F grade, a spoofable verdict (true unless DMARC is quarantine or reject) and prioritised fixes. DKIM selectors cannot be listed from DNS: when none of the guessed selectors is found, dkimStatus is "unknown" and the grade uses SPF and DMARC only. An invalid domain is rejected and a non-existent one (NXDOMAIN) returns an error. Use email_security_batch instead for 2-10 domains. Works without a key too (free tier, rate limited).',
+
     inputSchema: obj(
       {
         domain: str('Domain to check, e.g. "example.com" (no scheme or path; a trailing dot is fine).', { maxLength: 253 }),
@@ -684,6 +712,7 @@ export const TOOLS: ToolDef[] = [
     }),
     annotations: ann('Check SPF/DKIM/DMARC for a domain', true),
     api: APIS.email,
+    free: { method: 'GET', path: '/v1/email-auth/check' },
     method: 'GET',
     path: '/check',
   },
@@ -752,7 +781,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'mcp_config_scan',
     description:
-      'Security-scan an MCP server config, a tools/list response, or a whole MCP client config (mcpServers / servers / context_servers map) before an AI agent uses it. 24 rules: missing auth, weak keys, plain HTTP / ws://, wildcard CORS, overprivileged or file-access tools, prompt injection and hidden Unicode/HTML in tool descriptions, duplicate tool names, hard-coded secrets, plaintext secrets in env, unpinned npx/uvx packages, privileged Docker, shell wrappers and more. Returns findings with severity, evidence (secrets redacted) and remediation, a 0-100 risk score (higher is worse), passed (risk below 50 and no high or critical finding), the lethal-trifecta toxic-flow analysis, and a manifestHash to detect later tool changes (rug pulls). The config is analysed offline, never connected to.',
+      'Security-scan an MCP server config, a tools/list response, or a whole MCP client config (mcpServers / servers / context_servers map) before an AI agent uses it. 24 rules: missing auth, weak keys, plain HTTP / ws://, wildcard CORS, overprivileged or file-access tools, prompt injection and hidden Unicode/HTML in tool descriptions, duplicate tool names, hard-coded secrets, plaintext secrets in env, unpinned npx/uvx packages, privileged Docker, shell wrappers and more. Returns findings with severity, evidence (secrets redacted) and remediation, a 0-100 risk score (higher is worse), passed (risk below 50 and no high or critical finding), the lethal-trifecta toxic-flow analysis, and a manifestHash to detect later tool changes (rug pulls). The config is analysed offline, never connected to. Works without a key too (free tier, rate limited).',
+
     inputSchema: obj(
       {
         config: objOrString('The MCP config to scan, as an object or a JSON/YAML string: a server config, a tools/list result ({tools: [...]} or the raw JSON-RPC response; max 500 tools), or a client config.'),
@@ -777,6 +807,7 @@ export const TOOLS: ToolDef[] = [
     }),
     annotations: ann('Scan an MCP config for security issues', false),
     api: APIS.mcpScan,
+    free: { method: 'POST', path: '/v1/mcp-scan/scan' },
     method: 'POST',
     path: '/scan',
   },

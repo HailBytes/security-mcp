@@ -176,10 +176,10 @@ describe('tools/call forwarding', () => {
 describe('tool errors', () => {
   it('missing key: isError result with signup instructions, no upstream call', async () => {
     const f = fakeFetch();
-    const { res, json } = await send(call('cvss_score', { vector: 'x' }), {}, f.deps);
+    const { res, json } = await send(call('cvss_batch', { vectors: ['CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'] }), {}, f.deps);
     expect(res.status).toBe(200);
     expect(json.result.isError).toBe(true);
-    expect(json.result.content[0].text).toContain('https://rapidapi.com/organization/hailbytes1');
+    expect(json.result.content[0].text).toContain('https://rapidapi.com/hailbytes1-hailbytes-default/api/cvss-calculator1');
     expect(json.result.content[0].text).toContain('Basic plan');
     expect(f.fn).not.toHaveBeenCalled();
   });

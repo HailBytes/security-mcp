@@ -1,11 +1,15 @@
 // HailBytes Security MCP: a stateless remote MCP server (Streamable HTTP, JSON responses)
 // that forwards tool calls to the HailBytes security APIs on RapidAPI with the caller's key.
+// Seven tools also run without a key on HailBytes' free public endpoint (see FreeRoute in tools.ts).
 
 import { listTools, TOOLS, TOOLS_BY_NAME, type ToolDef } from './tools';
 import {
   DEFAULT_PROTOCOL_VERSION,
+  FREE_CLIENT_HEADER,
+  FREE_CLIENT_NAME,
   MAX_RESULT_CHARS,
-  RAPIDAPI_URL,
+  PUBLIC_API_BASE,
+  RAPIDAPI_LISTING_BASE,
   SERVER_NAME,
   SERVER_VERSION,
   SUPPORTED_PROTOCOL_VERSIONS,
@@ -13,8 +17,21 @@ import {
 } from './constants';
 
 export interface Deps {
+  /** Outbound fetch for RapidAPI calls. */
   fetch: (input: string, init: RequestInit) => Promise<Response>;
+  /** Outbound fetch for the free endpoint (a service binding in the Worker). Defaults to fetch. */
+  freeFetch?: (input: string, init: RequestInit) => Promise<Response>;
+  /** Base URL of the free endpoint, e.g. https://host/public. Defaults to PUBLIC_API_BASE. */
+  freeBase?: string;
   timeoutMs?: number;
+}
+
+/** Worker bindings and variables this entry reads. */
+interface Env {
+  /** Optional service binding to the HailBytes API Worker's free endpoint. */
+  HAILBYTES_API?: { fetch(input: string | URL | Request, init?: RequestInit): Promise<Response> };
+  /** Optional override of the free endpoint base (for local runs). */
+  HAILBYTES_PUBLIC_API_BASE?: string;
 }
 
 type JsonRpcId = string | number | null;
@@ -29,11 +46,15 @@ const INVALID_REQUEST = -32600;
 const METHOD_NOT_FOUND = -32601;
 const INVALID_PARAMS = -32602;
 
+/** Tools that also run without a key (the free endpoint routes), by name. */
+const FREE_TOOLS = TOOLS.filter((t) => t.free).map((t) => t.name);
+
 const INSTRUCTIONS =
   'HailBytes security tools: CVSS scoring, CVE lookup and prioritisation (CISA KEV, EPSS), website security headers and CSP grading, ' +
   'SBOM vulnerability scanning/diff/quality, pentest scope checking, password strength and generation, phishing-simulation template linting, ' +
   'SPF/DKIM/DMARC email security, CAIQ-Lite questionnaire validation and MCP config security scanning. ' +
-  `Every tool call needs the user's own RapidAPI key (header X-RapidAPI-Key) with the free Basic plan of the matching API at ${RAPIDAPI_URL}.`;
+  `Seven tools (${FREE_TOOLS.join(', ')}) also work without a key on HailBytes' free endpoint, rate limited, for simple inputs. ` +
+  `Every other tool call needs the user's own RapidAPI key (header X-RapidAPI-Key) with the free Basic plan of the matching API, listed at ${RAPIDAPI_LISTING_BASE}/<slug>.`;
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -79,15 +100,22 @@ export function getApiKey(req: Request): string | null {
   return null;
 }
 
-function missingKeyMessage(tool: ToolDef): string {
+/** Public listing page of the API a tool uses. */
+function listingUrl(tool: ToolDef): string {
+  return `${RAPIDAPI_LISTING_BASE}/${tool.api.slug}`;
+}
+
+function missingKeyMessage(tool: ToolDef, freeRefused = false): string {
   return [
-    'No RapidAPI key was sent, so this tool cannot run.',
+    'No RapidAPI key was sent, so this tool cannot run.' +
+      (freeRefused ? ' Without a key this tool runs on the free endpoint only for simple inputs; this input needs a key.' : ''),
     '',
-    'This MCP server uses your own RapidAPI key. To get one (free):',
-    `1. Sign in at ${RAPIDAPI_URL} and open the "${tool.api.name}" API (and any other HailBytes APIs you want to use).`,
-    '2. Subscribe to its free Basic plan.',
-    '3. Copy your key (X-RapidAPI-Key) from the API playground.',
-    '4. Add it to your MCP client config as the header "X-RapidAPI-Key: <your key>" (or "Authorization: Bearer <your key>") and reconnect.',
+    `Tools that work without a key: ${FREE_TOOLS.join(', ')}.`,
+    '',
+    'To use this tool, get a key (free plan):',
+    `1. Open the "${tool.api.name}" API listing at ${listingUrl(tool)} and subscribe to its free Basic plan.`,
+    '2. Copy your key (X-RapidAPI-Key) from the API playground.',
+    '3. Add it to your MCP client config as the header "X-RapidAPI-Key: <your key>" (or "Authorization: Bearer <your key>") and reconnect.',
   ].join('\n');
 }
 
@@ -95,29 +123,31 @@ function serverInfo(origin: string) {
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
-    description: 'Remote MCP server for the HailBytes security APIs (bring your own RapidAPI key).',
+    description: 'Remote MCP server for the HailBytes security APIs (free tools work without a key; the rest bring your own RapidAPI key).',
     mcp: {
       endpoint: `${origin}/mcp`,
       transport: 'streamable-http (POST, JSON responses, stateless)',
       protocolVersions: SUPPORTED_PROTOCOL_VERSIONS,
-      auth: 'Send your RapidAPI key as header "X-RapidAPI-Key: <key>" or "Authorization: Bearer <key>".',
+      auth: 'Optional for the free tools. Other tools need a RapidAPI key as header "X-RapidAPI-Key: <key>" or "Authorization: Bearer <key>".',
     },
     setup: {
-      getKey: `Subscribe to the free Basic plan of each HailBytes API you want at ${RAPIDAPI_URL} and copy your X-RapidAPI-Key.`,
+      getKey: `Subscribe to the free Basic plan of each HailBytes API you want, from ${RAPIDAPI_LISTING_BASE}/<slug> (the slug is listed per tool in tools/list), and copy your X-RapidAPI-Key.`,
       claudeCode: `claude mcp add --transport http hailbytes-security ${origin}/mcp --header "X-RapidAPI-Key: YOUR_KEY"`,
       claudeDesktop: `npx mcp-remote ${origin}/mcp --header "X-RapidAPI-Key:\${RAPIDAPI_KEY}"`,
       docs: 'https://github.com/hailbytes/security-mcp',
     },
     tools: TOOLS.map((t) => t.name),
-    privacy: 'Requests are forwarded to RapidAPI and the HailBytes API; this server stores and logs nothing.',
+    freeTools: FREE_TOOLS,
+    privacy:
+      "Keyed calls are forwarded to RapidAPI and the HailBytes API. Keyless calls of the free tools send their arguments to HailBytes' free endpoint. This server stores and logs nothing.",
   };
 }
 
 // ---------- upstream ----------
 
-function buildUpstream(tool: ToolDef, args: Record<string, unknown>): { url: string; body?: string } {
-  const base = `https://${tool.api.host}${tool.path}`;
-  if (tool.method === 'GET') {
+/** One request: GET sends the arguments as the query string, POST as a JSON body. */
+function buildRequest(method: 'GET' | 'POST', base: string, args: Record<string, unknown>): { url: string; body?: string } {
+  if (method === 'GET') {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(args)) {
       if (v === undefined || v === null) continue;
@@ -151,19 +181,47 @@ function upstreamErrorMessage(status: number, parsed: unknown, raw: string): str
   return msg;
 }
 
-async function callTool(tool: ToolDef, args: Record<string, unknown>, apiKey: string, deps: Deps) {
-  const { url, body } = buildUpstream(tool, args);
-  const headers: Record<string, string> = {
-    'X-RapidAPI-Key': apiKey,
-    'X-RapidAPI-Host': tool.api.host,
-    Accept: 'application/json',
-  };
+/** Where a tool call goes: RapidAPI with the caller's key, or HailBytes' free endpoint without one. */
+type Route = { kind: 'key'; apiKey: string } | { kind: 'free'; base: string; clientIp?: string };
+
+/** Message for a failed free-endpoint call. 403 means the endpoint is not deployed for this client yet. */
+function freeErrorMessage(tool: ToolDef, status: number, msg: string): string {
+  const key = `Use a key for unlimited calls: ${listingUrl(tool)}.`;
+  if (status === 403)
+    return `${tool.api.name}: HailBytes' free endpoint refused this client (HTTP 403). The free endpoint has not been redeployed with support for this client yet. ${key}`;
+  if (status === 404)
+    return `${tool.api.name}: this input is not available on HailBytes' free endpoint (HTTP 404). ${key}`;
+  if (status === 429)
+    return `${tool.api.name}: too many free calls from your address (HTTP 429). Wait a minute and try again. ${key}`;
+  return `${tool.api.name}: HailBytes' free endpoint returned HTTP ${status}: ${msg}`;
+}
+
+async function callTool(tool: ToolDef, args: Record<string, unknown>, route: Route, deps: Deps) {
+  const isFree = route.kind === 'free';
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  let url: string;
+  let method: 'GET' | 'POST';
+  let body: string | undefined;
+  if (route.kind === 'key') {
+    ({ url, body } = buildRequest(tool.method, `https://${tool.api.host}${tool.path}`, args));
+    method = tool.method;
+    headers['X-RapidAPI-Key'] = route.apiKey;
+    headers['X-RapidAPI-Host'] = tool.api.host;
+  } else {
+    const free = tool.free!;
+    const freeArgs = free.args ? (free.args(args) ?? {}) : args;
+    ({ url, body } = buildRequest(free.method, `${route.base}${free.path}`, freeArgs));
+    method = free.method;
+    headers[FREE_CLIENT_HEADER] = FREE_CLIENT_NAME;
+    if (route.clientIp) headers['cf-connecting-ip'] = route.clientIp;
+  }
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
+  const send = isFree && deps.freeFetch ? deps.freeFetch : deps.fetch;
   let res: Response;
   try {
-    res = await deps.fetch(url, {
-      method: tool.method,
+    res = await send(url, {
+      method,
       headers,
       body,
       signal: AbortSignal.timeout(deps.timeoutMs ?? UPSTREAM_TIMEOUT_MS),
@@ -172,6 +230,8 @@ async function callTool(tool: ToolDef, args: Record<string, unknown>, apiKey: st
     const name = (err as Error)?.name;
     if (name === 'TimeoutError' || name === 'AbortError')
       return toolError(`The ${tool.api.name} API did not answer within ${(deps.timeoutMs ?? UPSTREAM_TIMEOUT_MS) / 1000} s. Try again, or send a smaller request.`);
+    if (isFree)
+      return toolError(`Could not reach HailBytes' free endpoint for the ${tool.api.name} API: ${(err as Error)?.message ?? 'network error'}. Try again, or use a key: ${listingUrl(tool)}.`);
     return toolError(`Could not reach the ${tool.api.name} API on RapidAPI: ${(err as Error)?.message ?? 'network error'}.`);
   }
 
@@ -183,13 +243,15 @@ async function callTool(tool: ToolDef, args: Record<string, unknown>, apiKey: st
     parsed = undefined;
   }
 
-  if (!res.ok) {
+  if (isFree) {
+    if (!res.ok) return toolError(freeErrorMessage(tool, res.status, upstreamErrorMessage(res.status, parsed, raw)));
+  } else if (!res.ok) {
     const msg = upstreamErrorMessage(res.status, parsed, raw);
     let hint = '';
     if (res.status === 401 || res.status === 403)
-      hint = `\n\nCheck your RapidAPI key and that you are subscribed (the free Basic plan is enough) to the "${tool.api.name}" API at ${RAPIDAPI_URL}.`;
+      hint = `\n\nCheck your RapidAPI key and that you are subscribed (the free Basic plan is enough) to the "${tool.api.name}" API at ${listingUrl(tool)}.`;
     else if (res.status === 429)
-      hint = `\n\nYou have hit the rate limit or quota of your "${tool.api.name}" plan on RapidAPI. Wait, or upgrade the plan at ${RAPIDAPI_URL}.`;
+      hint = `\n\nYou have hit the rate limit or quota of your "${tool.api.name}" plan on RapidAPI. Wait, or upgrade the plan at ${listingUrl(tool)}.`;
     return toolError(`${tool.api.name} API error (HTTP ${res.status}): ${msg}${hint}`);
   }
 
@@ -200,7 +262,16 @@ async function callTool(tool: ToolDef, args: Record<string, unknown>, apiKey: st
       `The ${tool.api.name} API returned an unexpected response (HTTP ${res.status}, not a JSON object): ${raw.slice(0, 2000) || '(empty response)'}`,
     );
   }
-  return toolResult(truncate(JSON.stringify(parsed, null, 2)), parsed);
+  if (!isFree) return toolResult(truncate(JSON.stringify(parsed, null, 2)), parsed);
+  const withNote = {
+    ...parsed,
+    freeTier: {
+      mode: 'free-endpoint',
+      note: "Answered by HailBytes' free endpoint without a key: rate limited per IP. The arguments were sent to HailBytes.",
+      keyedListing: listingUrl(tool),
+    },
+  };
+  return toolResult(truncate(JSON.stringify(withNote, null, 2)), withNote);
 }
 
 // ---------- JSON-RPC ----------
@@ -252,14 +323,25 @@ async function handleMessage(msg: unknown, req: Request, deps: Deps): Promise<un
         return rpcError(id, { code: INVALID_PARAMS, message: 'Invalid params: "arguments" must be an object.' });
       const args = (params.arguments ?? {}) as Record<string, unknown>;
 
-      const apiKey = getApiKey(req);
-      if (!apiKey) return rpcResult(id, toolError(missingKeyMessage(tool)));
-
       const required = (tool.inputSchema.required as string[] | undefined) ?? [];
       const missing = required.filter((k) => args[k] === undefined || args[k] === null || args[k] === '');
-      if (missing.length) return rpcResult(id, toolError(`Missing required argument(s): ${missing.join(', ')}.`));
 
-      return rpcResult(id, await callTool(tool, args, apiKey, deps));
+      const apiKey = getApiKey(req);
+      if (apiKey) {
+        if (missing.length) return rpcResult(id, toolError(`Missing required argument(s): ${missing.join(', ')}.`));
+        return rpcResult(id, await callTool(tool, args, { kind: 'key', apiKey }, deps));
+      }
+
+      // No key: only the free-endpoint tools run, and only for inputs the free route accepts.
+      if (!tool.free) return rpcResult(id, toolError(missingKeyMessage(tool)));
+      if (missing.length) return rpcResult(id, toolError(`Missing required argument(s): ${missing.join(', ')}.`));
+      if (tool.free.args && tool.free.args(args) === null) return rpcResult(id, toolError(missingKeyMessage(tool, true)));
+      const route: Route = {
+        kind: 'free',
+        base: deps.freeBase ?? PUBLIC_API_BASE,
+        clientIp: req.headers.get('cf-connecting-ip') ?? undefined,
+      };
+      return rpcResult(id, await callTool(tool, args, route, deps));
     }
     // Harmless optional methods some clients probe for.
     case 'resources/list':
@@ -327,7 +409,13 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 }
 
 export default {
-  fetch(req: Request): Promise<Response> {
-    return handle(req, { fetch: (input, init) => fetch(input, init) });
+  fetch(req: Request, env: Env): Promise<Response> {
+    // The service binding serves the free tools; an explicit base (local runs) uses fetch instead.
+    const binding = env.HAILBYTES_PUBLIC_API_BASE ? undefined : env.HAILBYTES_API;
+    return handle(req, {
+      fetch: (input, init) => fetch(input, init),
+      freeFetch: binding ? (input, init) => binding.fetch(input, init) : undefined,
+      freeBase: env.HAILBYTES_PUBLIC_API_BASE,
+    });
   },
-} satisfies ExportedHandler;
+} satisfies ExportedHandler<Env>;

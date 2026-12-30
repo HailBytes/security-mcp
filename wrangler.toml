@@ -1,5 +1,7 @@
-# Remote MCP server for the HailBytes security APIs. Stateless: no bindings, no secrets.
-# Callers bring their own RapidAPI key in the X-RapidAPI-Key (or Authorization: Bearer) header.
+# Remote MCP server for the HailBytes security APIs. Stateless: no secrets.
+# Keyed calls bring their own RapidAPI key in the X-RapidAPI-Key (or Authorization: Bearer) header.
+# Keyless calls of the seven free tools go to HailBytes' free endpoint through a service binding.
+# HAILBYTES_PUBLIC_API_BASE, when set as a var, makes them use fetch to that base instead (local runs).
 name = "hailbytes-security-mcp"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
@@ -9,3 +11,7 @@ workers_dev = true
 # and callers' RapidAPI keys travel in a header. The code itself never logs.
 [observability]
 enabled = false
+
+[[services]]
+binding = "HAILBYTES_API"
+service = "hailbytes-security-apis"
