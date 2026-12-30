@@ -3,10 +3,12 @@
  * Runs the same handler as the Cloudflare Worker in-process: each newline-delimited
  * JSON-RPC message on stdin is answered on stdout. Tool calls go straight to the
  * HailBytes APIs on RapidAPI with the key from the RAPIDAPI_KEY environment variable.
+ * The seven free tools run without a key on HailBytes' free endpoint; HAILBYTES_PUBLIC_API_BASE
+ * overrides that endpoint's base URL (for local runs).
  * Logs go to stderr only; stdout carries protocol messages.
  */
 import { createInterface } from 'node:readline';
-import { handle } from './index';
+import { handle, type Deps } from './index';
 
 declare const process: {
   env: Record<string, string | undefined>;
@@ -17,8 +19,13 @@ declare const process: {
 
 const ORIGIN = 'https://hailbytes-security-mcp.hailbytes.workers.dev';
 const key = process.env.RAPIDAPI_KEY?.trim();
+const freeBase = process.env.HAILBYTES_PUBLIC_API_BASE?.trim() || undefined;
 
-export async function answer(line: string, apiKey: string | undefined, deps = { fetch: (i: string, init: RequestInit) => fetch(i, init) }): Promise<string | null> {
+export async function answer(
+  line: string,
+  apiKey: string | undefined,
+  deps: Deps = { fetch: (i: string, init: RequestInit) => fetch(i, init), freeBase },
+): Promise<string | null> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (apiKey) headers['X-RapidAPI-Key'] = apiKey;
   const res = await handle(new Request(`${ORIGIN}/mcp`, { method: 'POST', headers, body: line }), deps);
@@ -27,7 +34,7 @@ export async function answer(line: string, apiKey: string | undefined, deps = { 
   return text || null;
 }
 
-if (!key) process.stderr.write('hailbytes-security-mcp: RAPIDAPI_KEY is not set; tools/list works, tool calls will fail until it is.\n');
+if (!key) process.stderr.write('hailbytes-security-mcp: RAPIDAPI_KEY is not set; tools/list and the free tools work, other tool calls need the key.\n');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const rl = createInterface({ input: process.stdin as any, crlfDelay: Infinity });

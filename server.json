@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
   "name": "io.github.HailBytes/security-mcp",
   "title": "HailBytes Security",
-  "description": "CVSS, CVE/KEV/EPSS, security headers, SBOM, pentest scope, SPF/DKIM/DMARC and MCP config scanning",
+  "description": "CVSS, CVE/KEV/EPSS, security headers, SBOM, pentest scope, SPF/DKIM/DMARC and MCP config scanning. Seven tools work without a key.",
   "version": "1.0.0",
   "websiteUrl": "https://hailbytes.com",
   "repository": {
@@ -16,8 +16,8 @@
       "headers": [
         {
           "name": "X-RapidAPI-Key",
-          "description": "Your RapidAPI key. Subscribe to the free Basic plan of each HailBytes API at https://rapidapi.com/organization/hailbytes1",
-          "isRequired": true,
+          "description": "Your RapidAPI key. Needed for every tool except the seven free ones (cvss_score, cve_lookup, security_headers_scan, csp_evaluate, password_generate, email_security_check, mcp_config_scan). Subscribe to the free Basic plan of each HailBytes API at https://rapidapi.com/hailbytes1-hailbytes-default/api",
+          "isRequired": false,
           "isSecret": true,
           "format": "string"
         }
