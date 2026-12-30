@@ -16,7 +16,7 @@
       "headers": [
         {
           "name": "X-RapidAPI-Key",
-          "description": "Your RapidAPI key. Needed for every tool except the seven free ones (cvss_score, cve_lookup, security_headers_scan, csp_evaluate, password_generate, email_security_check, mcp_config_scan). Subscribe to the free Basic plan of each HailBytes API at https://rapidapi.com/hailbytes1-hailbytes-default/api",
+          "description": "Your RapidAPI key. Needed for every tool except the seven free ones (cvss_score, cve_lookup, security_headers_scan, csp_evaluate, password_generate, email_security_check, mcp_config_scan). Subscribe to the free Basic plan of each HailBytes API you use; the listing slugs are in the tool table at https://github.com/hailbytes/security-mcp#tools",
           "isRequired": false,
           "isSecret": true,
           "format": "string"

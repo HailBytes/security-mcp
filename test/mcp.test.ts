@@ -280,6 +280,13 @@ describe('HTTP routes', () => {
     }
   });
 
+  it('GET / says where the RapidAPI slugs are: tools/list does not carry them', async () => {
+    const res = await handle(new Request('https://mcp.test/'), deps);
+    const body = (await res.json()) as { setup: { getKey: string } };
+    expect(body.setup.getKey).toContain('https://github.com/hailbytes/security-mcp#tools');
+    expect(body.setup.getKey).not.toContain('tools/list');
+  });
+
   it('OPTIONS preflight allows the key header', async () => {
     const res = await handle(new Request('https://mcp.test/mcp', { method: 'OPTIONS' }), deps);
     expect(res.status).toBe(204);
