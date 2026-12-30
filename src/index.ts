@@ -131,7 +131,7 @@ function serverInfo(origin: string) {
       auth: 'Optional for the free tools. Other tools need a RapidAPI key as header "X-RapidAPI-Key: <key>" or "Authorization: Bearer <key>".',
     },
     setup: {
-      getKey: `Subscribe to the free Basic plan of each HailBytes API you want, from ${RAPIDAPI_LISTING_BASE}/<slug> (the slug is listed per tool in tools/list), and copy your X-RapidAPI-Key.`,
+      getKey: `Subscribe to the free Basic plan of each HailBytes API you want, from ${RAPIDAPI_LISTING_BASE}/<slug>. The slugs are in the tool table of the README (https://github.com/hailbytes/security-mcp#tools); a keyed tool's error names its exact listing. Then copy your X-RapidAPI-Key.`,
       claudeCode: `claude mcp add --transport http hailbytes-security ${origin}/mcp --header "X-RapidAPI-Key: YOUR_KEY"`,
       claudeDesktop: `npx mcp-remote ${origin}/mcp --header "X-RapidAPI-Key:\${RAPIDAPI_KEY}"`,
       docs: 'https://github.com/hailbytes/security-mcp',
