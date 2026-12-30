@@ -41,6 +41,8 @@ interface JsonRpcError {
   data?: unknown;
 }
 
+/** Most JSON-RPC messages one POST /mcp may carry. */
+const MAX_BATCH = 20;
 const PARSE_ERROR = -32700;
 const INVALID_REQUEST = -32600;
 const METHOD_NOT_FOUND = -32601;
@@ -369,6 +371,8 @@ async function handleMcpPost(req: Request, deps: Deps): Promise<Response> {
 
   if (Array.isArray(payload)) {
     if (payload.length === 0) return json(rpcError(null, { code: INVALID_REQUEST, message: 'Invalid Request: empty batch.' }), 400);
+    // Each message can cost a free-endpoint call (one HailBytes Worker invocation), so cap the fan-out per POST.
+    if (payload.length > MAX_BATCH) return json(rpcError(null, { code: INVALID_REQUEST, message: `Invalid Request: a batch may hold at most ${MAX_BATCH} messages.` }), 400);
     const out = (await Promise.all(payload.map((m) => handleMessage(m, req, deps)))).filter((r) => r !== null);
     return out.length ? json(out) : new Response(null, { status: 202, headers: CORS_HEADERS });
   }
