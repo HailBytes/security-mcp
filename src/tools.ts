@@ -7,7 +7,7 @@ export type JsonSchema = Record<string, unknown>;
 export interface ApiInfo {
   /** RapidAPI host; endpoint paths are relative to it. */
   host: string;
-  /** Listing name on https://rapidapi.com/organization/hailbytes */
+  /** Listing name on https://rapidapi.com/organization/hailbytes1 */
   name: string;
 }
 
