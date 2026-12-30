@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { handle, MAX_RESULT_CHARS, type Deps } from '../src/index';
+import { handle, type Deps } from '../src/index';
+import { MAX_RESULT_CHARS } from '../src/constants';
 import { APIS, TOOLS } from '../src/tools';
 
 const KEY = 'test-key-123';
